@@ -1,0 +1,5 @@
+raw/
+runs/*/best.pt
+logs/
+__pycache__/
+.venv/
