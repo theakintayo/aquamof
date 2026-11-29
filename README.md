@@ -34,7 +34,7 @@ One record (one line) — v2 format, with stability and linker-polarity fields a
 
 Not used on purpose: `WaterClass` and GEMC data (they come from the same water-adsorption simulations as the label, so using them would leak the answer). Raw CIF atomic coordinates are not included (future option); partial atomic charges live only in the CIF files.
 
-The GPU results above for the GPT used the v1 records (without the v2 fields); `train_job.slurm` now trains on v2 into `runs/gpu_v2_seed*`.
+The GPU results above for the GPT used the v1 records (without the v2 fields); `train_job.slurm` now trains on v2 into `runs/gpu_v2_seed*`. Adding the v2 fields helped the trees (R² 0.40 → 0.45) but not the GPT (within seed noise).
 
 ## Model
 - Character-level tokenizer; minimal GPT (4 layers, 128-dim, 0.9 M parameters) trained autoregressively on whole records
@@ -51,6 +51,7 @@ Full data (8,978 MOFs; test set = 909):
 | gradient-boosted trees, geometry only | 0.95 | 0.20 |
 | gradient-boosted trees, geometry + metal + linker-chemistry counts | 0.82 | 0.40 |
 | gradient-boosted trees, + stability, heat capacity, linker polarity (v2 features) | **0.78** | **0.45** |
+| GPT, bin token, H100, v2 records (3 seeds) | 0.81 ± 0.01 | 0.31 ± 0.02 |
 
 Earlier, public-SI subset only (1,399 MOFs; test = 141): GPT digits 1.04 / −0.19, GPT bin token 0.97 / 0.04,
 trees geometry 0.94 / 0.01, trees + chemistry 0.84 / 0.23.
