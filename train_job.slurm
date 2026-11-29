@@ -1,20 +1,19 @@
 #!/bin/bash
 # AquaMOF GPU training on CMU ORCHARD (or any SLURM cluster).
-# Runs 3 seeds as a job ARRAY (one GPU job per seed) so each job fits the 30-min Bootstrap queue limit.
-# BEFORE SUBMITTING: set --partition (and --account if required) to the names in your ORCHARD access email / wiki.
+# Runs 3 seeds as a job ARRAY (one GPU job per seed) (seeds 0, 1, 2).
 # Submit with:  sbatch train_job.slurm
 #SBATCH --job-name=aquamof-gpt
 #SBATCH --array=0-2
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=16G
-#SBATCH --time=00:30:00
+#SBATCH --time=01:00:00
 #SBATCH --output=logs/%x-%A_%a.out
-#SBATCH --partition=CHANGE_ME          # e.g. your Bootstrap / General partition name
-##SBATCH --account=CHANGE_ME           # remove one '#' if your cluster requires an account
+#SBATCH --partition=general            # ORCHARD General queue (12 h max, not preempted)
+#SBATCH --account=idabo
+#SBATCH --qos=general_qos
 
 mkdir -p logs
-# module load python cuda             # uncomment if ORCHARD uses modules (check: module avail)
 source .venv/bin/activate
 
 SEED=${SLURM_ARRAY_TASK_ID:-0}
