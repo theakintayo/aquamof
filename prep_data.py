@@ -1,52 +1,76 @@
-"""AquaMOF task 1: build text records for predicting log10(water KH) from CoRE MOF 2024 (SI subset).
-Usage: python prep_data.py <data_dir> <out_dir>
-data_dir needs: ASR/FSR/ION_data_SI_20250204.csv, 12089-recommended-screening-list.csv (as rec.csv), water/widom.xlsx
+"""AquaMOF task 1: build text records for predicting log10(water KH) for ALL computation-ready CoRE MOF 2024 entries.
+
+Data sources (no CSD licence needed - these are properties, not crystal structures):
+  - CR.json  : properties of every computation-ready MOF (SI + CSD-derived), from the CoRE MOF Tools repo
+  - rec.csv  : the 12,089 recommended unique computation-ready MOFs (Zenodo 15055758)
+Usage: python prep_data.py <raw_dir> <out_dir>      (run ./download_data.sh first)
 """
-import sys, re, json, numpy as np, pandas as pd
+import sys, os, re, json, numpy as np, pandas as pd
 from sklearn.model_selection import GroupShuffleSplit
 
-data, out = sys.argv[1], sys.argv[2]
-desc = pd.concat([pd.read_csv(f"{data}/{s}_data_SI_20250204.csv") for s in ["ASR", "FSR", "ION"]])
-rec = set(pd.read_csv(f"{data}/rec.csv")["core-mof-id"].str.strip())
-kh = pd.concat(pd.read_excel(f"{data}/water/widom.xlsx", sheet_name=None).values())
-kh.columns = ["coreid", "kh", "kh_err"]
+raw, out = sys.argv[1], sys.argv[2]
+cr = json.load(open(f"{raw}/CR.json"))
+rec = set(pd.read_csv(f"{raw}/rec.csv")["core-mof-id"].str.strip())
 
-df = desc[desc.coreid.isin(rec)].merge(kh, on="coreid")
+rows = []
+for subset in ["ASR", "FSR", "Ion"]:
+    for cid, v in cr[subset].items():
+        w = v.get("Widom")
+        if cid not in rec or not isinstance(w, list) or not all(isinstance(x, (int, float)) for x in w[:2]):
+            continue                     # skips 4 malformed KH entries in CR.json
+        topo = v.get("Topology") or {}
+        rows.append(dict(
+            coreid=cid, refcode=v["refcode"], source=v.get("Source"),
+            metal=v.get("Metal"), oms=str(v.get("hasOMS", "unk")).lower(),
+            topo=topo.get("AllNode"), dim=v.get("Dimension"), cat=topo.get("Catenation"),
+            lcd=v.get("LCD"), pld=v.get("PLD"), rho=v.get("Density"), asa=v.get("GSA"),   # GSA = m2/g
+            vf=v.get("VF"), pv=v.get("GPV"),                                                # GPV = cm3/g
+            sg=(v.get("SpaceGroup") or {}).get("number"),
+            mofid=str((v.get("mofid") or {}).get("v1", "")),
+            kh=v["Widom"][0], kh_err=v["Widom"][1]))
+df = pd.DataFrame(rows)
 n0 = len(df)
-# --- label cleaning: keep confident, physically sensible values ---
-df = df[(df.kh > 0) & (df.kh_err / df.kh < 0.5) & (df.kh <= 1e3)]
-df["log_kh"] = np.log10(df.kh)
-print(f"merged {n0} -> kept {len(df)} after label cleaning")
 
-# group = original source structure, so ASR/FSR versions of one MOF stay in the same split
+# --- label cleaning: keep confident, physically sensible values ---
+df = df[(df.kh > 1e-12) & (df.kh_err / df.kh < 0.5) & (df.kh <= 1e3)].copy()
+df["log_kh"] = np.log10(df.kh)
+print(f"recommended MOFs with KH: {n0} -> kept {len(df)} after label cleaning  {df.source.value_counts().to_dict()}")
+
+# group = original source structure, so ASR/FSR/ion versions of one MOF stay in the same split
 df["group"] = df.refcode.str.replace(r"_(ASR|FSR|ion)_pacman$", "", regex=True)
 
-def linker(row):
-    m = str(row["mofid-v1"]).split(" ")[0]          # SMILES part of MOFid-v1
-    parts = [p for p in m.split(".") if not re.fullmatch(r"\[[A-Z][a-z]?\]", p)]  # drop bare metal atoms
+def linker(m):
+    if "MOFid" not in m:
+        return "unknown"
+    smi = m.split(" ")[0]
+    parts = [p for p in smi.split(".") if not re.fullmatch(r"\[[A-Z][a-z]?\]", p)]  # drop bare metal atoms
     return ".".join(parts) if parts else "unknown"
 
-def topo(row):
-    t = str(row["topology(AllNodes)"])
-    return t if t not in ("nan", "unnamed") else "unk"
+def fmt(x, f):
+    try:
+        return format(float(x), f)
+    except (TypeError, ValueError):
+        return "unk"
 
-def record(r, with_label=True):
+def topo_s(t):
+    return t if isinstance(t, str) and t not in ("unknown", "unnamed", "unstable", "nan") else "unk"
+
+def record(r):
     fields = [
-        f"metal {r['Metal Types']}",
-        f"oms {r['Has OMS'].lower()}",
-        f"topo {topo(r)}",
-        f"dim {int(r['structure_dimension'])}",
-        f"cat {int(r['catenation'])}" if pd.notna(r['catenation']) else "cat unk",
-        f"lcd {r['LCD (Å)']:.2f}",
-        f"pld {r['PLD (Å)']:.2f}",
-        f"rho {r['Density (g/cm3)']:.3f}",
-        f"asa {r['ASA (m2/g)']:.0f}",
-        f"vf {r['VF']:.3f}",
-        f"pv {r['PV (cm3/g)']:.3f}",
-        f"linker {linker(r)}",
+        f"metal {r.metal}",
+        f"oms {r.oms}",
+        f"topo {topo_s(r.topo)}",
+        f"dim {fmt(r.dim, '.0f')}",
+        f"cat {fmt(r["cat"], '.0f')}",
+        f"lcd {fmt(r.lcd, '.2f')}",
+        f"pld {fmt(r.pld, '.2f')}",
+        f"rho {fmt(r.rho, '.3f')}",
+        f"asa {fmt(r.asa, '.0f')}",
+        f"vf {fmt(r.vf, '.3f')}",
+        f"pv {fmt(r.pv, '.3f')}",
+        f"linker {linker(r.mofid)}",
     ]
-    s = "<mof> " + " | ".join(fields) + " | logkh "
-    return s + (f"{r['log_kh']:+.2f} </mof>" if with_label else "")
+    return "<mof> " + " | ".join(fields) + f" | logkh {r.log_kh:+.2f} </mof>"
 
 df["text"] = df.apply(record, axis=1)
 
@@ -54,18 +78,19 @@ df["text"] = df.apply(record, axis=1)
 gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=0)
 tr, rest = next(gss.split(df, groups=df.group))
 dtr, drest = df.iloc[tr], df.iloc[rest]
-gss2 = GroupShuffleSplit(n_splits=1, test_size=0.5, random_state=0)
-va, te = next(gss2.split(drest, groups=drest.group))
+va, te = next(GroupShuffleSplit(n_splits=1, test_size=0.5, random_state=0).split(drest, groups=drest.group))
 splits = {"train": dtr, "val": drest.iloc[va], "test": drest.iloc[te]}
 
-import os; os.makedirs(out, exist_ok=True)
-cols = ["coreid", "group", "log_kh", "text", "LCD (Å)", "PLD (Å)", "Density (g/cm3)", "ASA (m2/g)", "VF",
-        "PV (cm3/g)", "structure_dimension", "catenation", "Metal Types", "Has OMS"]
+# column names kept compatible with baseline.py
+ren = {"lcd": "LCD (Å)", "pld": "PLD (Å)", "rho": "Density (g/cm3)", "asa": "ASA (m2/g)", "vf": "VF",
+       "pv": "PV (cm3/g)", "dim": "structure_dimension", "cat": "catenation", "metal": "Metal Types"}
+os.makedirs(out, exist_ok=True)
 for k, d in splits.items():
-    d[cols].to_csv(f"{out}/{k}.csv", index=False)
+    d = d.rename(columns=ren).assign(**{"Has OMS": d.oms.str.capitalize()})
+    d[["coreid", "group", "source", "log_kh", "text", *ren.values(), "Has OMS"]].to_csv(f"{out}/{k}.csv", index=False)
     with open(f"{out}/{k}.txt", "w") as f:
         f.write("\n".join(d.text) + "\n")
     print(k, len(d), "records")
-print("\nexample:\n" + df.text.iloc[0])
-print("\nlog_kh stats:", df.log_kh.describe().round(2).to_dict())
-print("max record length (chars):", df.text.str.len().max(), " median:", int(df.text.str.len().median()))
+print("\nexample:\n" + df.text.iloc[-1])
+print("log_kh:", df.log_kh.describe().round(2).to_dict())
+print("record length (chars): max", df.text.str.len().max(), " median", int(df.text.str.len().median()))

@@ -4,11 +4,12 @@ A small GPT, trained from scratch on MOFs written as text (the AlloyGPT approach
 **log10 water Henry coefficient (KH)** from its descriptors. Data: public CoRE MOF 2024 release (Zenodo 15055758).
 
 ## Data
-- Computation-ready MOFs from the 12,089 recommended list that have public descriptors (the "SI" subset): 1,920
-- After removing noisy labels (Widom relative error > 50 % or KH > 1,000 mmol/g/Pa): **1,399 MOFs**
-- Split 80/10/10 (1,121 / 137 / 141) **by source structure**, so ASR/FSR versions of one MOF never straddle splits
-- Label: `log10(H2O KH)` from `water.zip/widom.xlsx` (Widom insertion, 298 K, TIP4P water, PACMAN charges)
-- The ~10k CSD-derived MOFs need a CSD licence + CSD Python API to obtain; adding them is the obvious next step
+- Source: `CR.json` from the CoRE MOF Tools repo (properties of every computation-ready MOF, SI **and** CSD-derived) +
+  the 12,089-MOF recommended list from Zenodo. **No CSD licence is needed** — the licence is only for the 3D crystal files (CIFs).
+- 12,085 recommended MOFs have a water KH value; after removing noisy labels (Widom relative error > 50 %, KH > 1,000 or
+  < 1e-12 mmol/g/Pa): **8,978 MOFs** (7,579 CSD-derived, 1,399 SI)
+- Split 80/10/10 (7,172 / 897 / 909) **by source structure**, so ASR/FSR/ion versions of one MOF never straddle splits
+- Label: `log10(H2O KH)` from Widom insertion (298 K, TIP4P water, PACMAN charges)
 
 One record (one line):
 ```
@@ -35,19 +36,22 @@ Raw CIF atomic coordinates are not included (future option).
 - `--kh_bin 0.25`: the label is written as ONE token for its 0.25-wide bin; prediction = probability-weighted bin centre.
   This worked much better than generating the digits one character at a time.
 
-## Results (test set, 141 MOFs; CPU runs)
+## Results (CPU runs)
+Full data (8,978 MOFs; test set = 909):
 | model | MAE (log units) | R² |
 |---|---|---|
-| predict the training mean | 1.03 | 0.00 |
-| GPT, label as digit characters (2,000 steps) | 1.04 | −0.19 |
-| **GPT, label as bin token (1,500 steps)** | **0.97** | **0.04** |
-| gradient-boosted trees, geometry only | 0.94 | 0.01 |
-| gradient-boosted trees, geometry + metal + linker-chemistry counts | **0.84** | **0.23** |
+| predict the training mean | 1.16 | 0.00 |
+| GPT, label as bin token (1,500 steps ≈ 3 epochs, CPU) | 1.14 | 0.01 |
+| gradient-boosted trees, geometry only | 0.95 | 0.20 |
+| gradient-boosted trees, geometry + metal + linker-chemistry counts | **0.82** | **0.40** |
 
-Honest reading: with 1.1k training MOFs the from-scratch GPT learns the record "language" but barely beats the mean on KH;
-the tree model with chemistry features is the best so far. Geometry alone carries almost no signal for water affinity —
-chemistry (open metal sites, polar groups on the linker) does. The bin-token GPT was still improving when stopped;
-the GPU job trains a larger model for longer with 3 seeds.
+Earlier, public-SI subset only (1,399 MOFs; test = 141): GPT digits 1.04 / −0.19, GPT bin token 0.97 / 0.04,
+trees geometry 0.94 / 0.01, trees + chemistry 0.84 / 0.23.
+
+Reading: going from 1.4k to 9k MOFs lifted the tree model from R² 0.23 to 0.40, so more data clearly helps.
+The GPT is badly under-trained on CPU (it saw each record only ~3 times); the GPU job (`train_job.slurm`)
+trains a bigger model for 8,000 steps × batch 64 (≈70 epochs) with 3 seeds. Geometry alone carries little signal
+for water affinity; chemistry (open metal sites, polar groups on the linker) carries most of it.
 
 ## How to run
 ```bash
@@ -62,7 +66,7 @@ Outputs per run in `runs/<name>/`: `metrics.json`, `log.csv`, `test_predictions.
 
 ## Next steps
 1. Longer/larger GPU training (`train_job.slurm`), report mean ± std over seeds
-2. Add the CSD-derived MOFs (needs CSD licence) — ~7x more data
+2. Raw 3D coordinates for the CSD-derived MOFs would need a CSD licence (properties do not)
 3. Add chemistry fields the trees found useful, e.g. partial-charge statistics; optionally space group / cell parameters
 4. Inverse design: put `logkh` first and generate the descriptors + linker
 5. Fluoride layer: curated experimental uptake data and DFT binding energies
