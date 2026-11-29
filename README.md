@@ -42,6 +42,7 @@ Full data (8,978 MOFs; test set = 909):
 |---|---|---|
 | predict the training mean | 1.16 | 0.00 |
 | GPT, label as bin token (1,500 steps ≈ 3 epochs, CPU) | 1.14 | 0.01 |
+| **GPT, bin token, H100 GPU** (6 layers, 256-dim, 5.0 M params, 8,000 steps; mean ± sd over 3 seeds) | **0.79 ± 0.01** | **0.32 ± 0.02** |
 | gradient-boosted trees, geometry only | 0.95 | 0.20 |
 | gradient-boosted trees, geometry + metal + linker-chemistry counts | **0.82** | **0.40** |
 
@@ -49,9 +50,11 @@ Earlier, public-SI subset only (1,399 MOFs; test = 141): GPT digits 1.04 / −0.
 trees geometry 0.94 / 0.01, trees + chemistry 0.84 / 0.23.
 
 Reading: going from 1.4k to 9k MOFs lifted the tree model from R² 0.23 to 0.40, so more data clearly helps.
-The GPT is badly under-trained on CPU (it saw each record only ~3 times); the GPU job (`train_job.slurm`)
-trains a bigger model for 8,000 steps × batch 64 (≈70 epochs) with 3 seeds. Geometry alone carries little signal
-for water affinity; chemistry (open metal sites, polar groups on the linker) carries most of it.
+Trained properly on a GPU (ORCHARD H100, ~5 min per seed), the from-scratch GPT reaches the **lowest MAE of all models (0.79)**,
+i.e. a typical prediction is within a factor of ~6 of the simulated KH, and results are stable across seeds.
+Its R² (0.32) is below the tree model's (0.40): R² punishes large misses, and the GPT does worse on the rare extreme MOFs
+(the 0.25-wide bins and the probability-weighted average pull extreme predictions toward the middle).
+Geometry alone carries little signal for water affinity; chemistry (open metal sites, polar linker groups) carries most of it.
 
 ## How to run
 ```bash
