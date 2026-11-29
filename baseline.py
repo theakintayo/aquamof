@@ -31,8 +31,15 @@ def chem(x):
     for m in METALS: X["m_" + m] = x["Metal Types"].astype(str).str.contains(m).astype(int)
     return X
 
+EXTRA = ["wstab", "sstab", "tstab", "cp", "tpsa", "hbd", "hba"]
+def chem_plus(x):
+    X = chem(x)
+    for c in EXTRA:
+        if c in x: X[c] = pd.to_numeric(x[c], errors="coerce")
+    return X
+
 res = {"predict_mean": dict(mae=mean_absolute_error(te.log_kh, np.full(len(te), tr.log_kh.mean())), r2=0.0)}
-for name, f in [("trees_geometry", geom), ("trees_geometry_chem", chem)]:
+for name, f in [("trees_geometry", geom), ("trees_geometry_chem", chem), ("trees_geometry_chem_stability", chem_plus)]:
     p = make().fit(f(tr), tr.log_kh).predict(f(te))
     res[name] = dict(mae=mean_absolute_error(te.log_kh, p), r2=r2_score(te.log_kh, p))
 print(f"model: {NAME}")

@@ -6,6 +6,9 @@ Data sources (no CSD licence needed - these are properties, not crystal structur
 Usage: python prep_data.py <raw_dir> <out_dir>      (run ./download_data.sh first)
 """
 import sys, os, re, json, numpy as np, pandas as pd
+from rdkit import Chem, RDLogger
+from rdkit.Chem import rdMolDescriptors
+RDLogger.DisableLog("rdApp.*")
 from sklearn.model_selection import GroupShuffleSplit
 
 raw, out = sys.argv[1], sys.argv[2]
@@ -26,6 +29,10 @@ for subset in ["ASR", "FSR", "Ion"]:
             lcd=v.get("LCD"), pld=v.get("PLD"), rho=v.get("Density"), asa=v.get("GSA"),   # GSA = m2/g
             vf=v.get("VF"), pv=v.get("GPV"),                                                # GPV = cm3/g
             sg=(v.get("SpaceGroup") or {}).get("number"),
+            # ML-predicted stabilities from the database (NOT derived from water adsorption -> no label leakage).
+            # Deliberately NOT used: WaterClass and GEMC, which come from the same water-adsorption simulations as KH.
+            wstab=(v.get("Stability") or {}).get("Water"), sstab=(v.get("Stability") or {}).get("Solvent"),
+            tstab=(v.get("Stability") or {}).get("Thermal"), cp=(v.get("HeatCapacity") or {}).get("300K"),
             mofid=str((v.get("mofid") or {}).get("v1", "")),
             kh=v["Widom"][0], kh_err=v["Widom"][1]))
 df = pd.DataFrame(rows)
@@ -45,6 +52,19 @@ def linker(m):
     smi = m.split(" ")[0]
     parts = [p for p in smi.split(".") if not re.fullmatch(r"\[[A-Z][a-z]?\]", p)]  # drop bare metal atoms
     return ".".join(parts) if parts else "unknown"
+
+def linker_chem(m):
+    """Polarity descriptors of the linker(s) from RDKit: polar surface area per atom, H-bond donors/acceptors."""
+    smi = linker(m)
+    mol = Chem.MolFromSmiles(smi, sanitize=False) if smi != "unknown" else None
+    if mol is None:
+        return dict(tpsa=None, hbd=None, hba=None)
+    try:
+        mol.UpdatePropertyCache(strict=False); Chem.GetSymmSSSR(mol)
+        return dict(tpsa=rdMolDescriptors.CalcTPSA(mol) / max(mol.GetNumAtoms(), 1),
+                    hbd=rdMolDescriptors.CalcNumHBD(mol), hba=rdMolDescriptors.CalcNumHBA(mol))
+    except Exception:
+        return dict(tpsa=None, hbd=None, hba=None)
 
 def fmt(x, f):
     try:
@@ -68,10 +88,18 @@ def record(r):
         f"asa {fmt(r.asa, '.0f')}",
         f"vf {fmt(r.vf, '.3f')}",
         f"pv {fmt(r.pv, '.3f')}",
+        f"wstab {fmt(r.wstab, '.2f')}",
+        f"sstab {fmt(r.sstab, '.2f')}",
+        f"tstab {fmt(r.tstab, '.0f')}",
+        f"cp {fmt(r.cp, '.3f')}",
         f"linker {linker(r.mofid)}",
+        f"tpsa {fmt(r.tpsa, '.2f')}",
+        f"hba {fmt(r.hba, '.0f')}",
+        f"hbd {fmt(r.hbd, '.0f')}",
     ]
     return "<mof> " + " | ".join(fields) + f" | logkh {r.log_kh:+.2f} </mof>"
 
+df = df.join(pd.DataFrame([linker_chem(m) for m in df.mofid], index=df.index))
 df["text"] = df.apply(record, axis=1)
 
 # 80/10/10 split by group
@@ -87,7 +115,8 @@ ren = {"lcd": "LCD (Å)", "pld": "PLD (Å)", "rho": "Density (g/cm3)", "asa": "A
 os.makedirs(out, exist_ok=True)
 for k, d in splits.items():
     d = d.rename(columns=ren).assign(**{"Has OMS": d.oms.str.capitalize()})
-    d[["coreid", "group", "source", "log_kh", "text", *ren.values(), "Has OMS"]].to_csv(f"{out}/{k}.csv", index=False)
+    d[["coreid", "group", "source", "log_kh", "text", *ren.values(), "Has OMS",
+       "wstab", "sstab", "tstab", "cp", "tpsa", "hbd", "hba"]].to_csv(f"{out}/{k}.csv", index=False)
     with open(f"{out}/{k}.txt", "w") as f:
         f.write("\n".join(d.text) + "\n")
     print(k, len(d), "records")

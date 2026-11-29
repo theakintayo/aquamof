@@ -17,5 +17,5 @@ mkdir -p logs
 source .venv/bin/activate
 
 SEED=${SLURM_ARRAY_TASK_ID:-0}
-python train_gpt.py --data data/ --out runs/gpu_seed$SEED --seed $SEED --kh_bin 0.25 \
+python train_gpt.py --data data/ --out runs/gpu_v2_seed$SEED --seed $SEED --kh_bin 0.25 \
     --n_layer 6 --n_embd 256 --n_head 8 --batch 64 --steps 8000 --eval_every 500

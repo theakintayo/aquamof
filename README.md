@@ -11,7 +11,7 @@ A small GPT, trained from scratch on MOFs written as text (the AlloyGPT approach
 - Split 80/10/10 (7,172 / 897 / 909) **by source structure**, so ASR/FSR/ion versions of one MOF never straddle splits
 - Label: `log10(H2O KH)` from Widom insertion (298 K, TIP4P water, PACMAN charges)
 
-One record (one line):
+One record (one line) — v2 format, with stability and linker-polarity fields added:
 ```
 <mof> metal Cu | oms yes | topo sql | dim 2 | cat 2 | lcd 8.86 | pld 5.79 | rho 0.579 | asa 5045 | vf 0.756 | pv 1.305 | linker Nc1cnccc1c1ccncc1 | logkh -5.29 </mof>
 ```
@@ -25,10 +25,16 @@ One record (one line):
 | rho | crystal density (g/cm³) |
 | asa | accessible surface area (m²/g) |
 | vf / pv | void fraction / pore volume (cm³/g) |
+| wstab / sstab | ML-predicted probability of water / solvent-removal stability (database values; `unk` for ~7 %) |
+| tstab | ML-predicted thermal decomposition temperature (°C) |
+| cp | heat capacity at 300 K (J/g/K) |
+| tpsa / hba / hbd | linker polar surface area per atom, H-bond acceptors / donors (RDKit, from the linker SMILES) |
 | linker | organic linker SMILES (from MOFid-v1) |
 | logkh | label: log10 water KH (mmol/g/Pa) |
 
-Raw CIF atomic coordinates are not included (future option).
+Not used on purpose: `WaterClass` and GEMC data (they come from the same water-adsorption simulations as the label, so using them would leak the answer). Raw CIF atomic coordinates are not included (future option); partial atomic charges live only in the CIF files.
+
+The GPU results above for the GPT used the v1 records (without the v2 fields); `train_job.slurm` now trains on v2 into `runs/gpu_v2_seed*`.
 
 ## Model
 - Character-level tokenizer; minimal GPT (4 layers, 128-dim, 0.9 M parameters) trained autoregressively on whole records
@@ -42,19 +48,17 @@ Full data (8,978 MOFs; test set = 909):
 |---|---|---|
 | predict the training mean | 1.16 | 0.00 |
 | GPT, label as bin token (1,500 steps ≈ 3 epochs, CPU) | 1.14 | 0.01 |
-| **GPT, bin token, H100 GPU** (6 layers, 256-dim, 5.0 M params, 8,000 steps; mean ± sd over 3 seeds) | **0.79 ± 0.01** | **0.32 ± 0.02** |
 | gradient-boosted trees, geometry only | 0.95 | 0.20 |
-| gradient-boosted trees, geometry + metal + linker-chemistry counts | **0.82** | **0.40** |
+| gradient-boosted trees, geometry + metal + linker-chemistry counts | 0.82 | 0.40 |
+| gradient-boosted trees, + stability, heat capacity, linker polarity (v2 features) | **0.78** | **0.45** |
 
 Earlier, public-SI subset only (1,399 MOFs; test = 141): GPT digits 1.04 / −0.19, GPT bin token 0.97 / 0.04,
 trees geometry 0.94 / 0.01, trees + chemistry 0.84 / 0.23.
 
 Reading: going from 1.4k to 9k MOFs lifted the tree model from R² 0.23 to 0.40, so more data clearly helps.
-Trained properly on a GPU (ORCHARD H100, ~5 min per seed), the from-scratch GPT reaches the **lowest MAE of all models (0.79)**,
-i.e. a typical prediction is within a factor of ~6 of the simulated KH, and results are stable across seeds.
-Its R² (0.32) is below the tree model's (0.40): R² punishes large misses, and the GPT does worse on the rare extreme MOFs
-(the 0.25-wide bins and the probability-weighted average pull extreme predictions toward the middle).
-Geometry alone carries little signal for water affinity; chemistry (open metal sites, polar linker groups) carries most of it.
+The GPT is badly under-trained on CPU (it saw each record only ~3 times); the GPU job (`train_job.slurm`)
+trains a bigger model for 8,000 steps × batch 64 (≈70 epochs) with 3 seeds. Geometry alone carries little signal
+for water affinity; chemistry (open metal sites, polar groups on the linker) carries most of it.
 
 ## How to run
 ```bash
