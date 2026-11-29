@@ -13,7 +13,7 @@ A small GPT, trained from scratch on MOFs written as text (the AlloyGPT approach
 
 One record (one line) — v2 format, with stability and linker-polarity fields added:
 ```
-<mof> metal Cu | oms yes | topo sql | dim 2 | cat 2 | lcd 8.86 | pld 5.79 | rho 0.579 | asa 5045 | vf 0.756 | pv 1.305 | linker Nc1cnccc1c1ccncc1 | logkh -5.29 </mof>
+<mof> metal Cu | oms yes | topo sql | dim 2 | cat 2 | lcd 8.86 | pld 5.79 | rho 0.579 | asa 5045 | vf 0.756 | pv 1.305 | wstab 0.55 | sstab 0.71 | tstab 424 | cp 0.896 | linker Nc1cnccc1c1ccncc1 | tpsa 3.98 | hba 3 | hbd 1 | logkh -5.29 </mof>
 ```
 | field | meaning |
 |---|---|
