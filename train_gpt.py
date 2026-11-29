@@ -21,6 +21,8 @@ p.add_argument("--batch", type=int, default=16)
 p.add_argument("--steps", type=int, default=3000)
 p.add_argument("--lr", type=float, default=1e-3)
 p.add_argument("--answer_weight", type=float, default=5.0, help="extra loss weight on the logkh digits")
+p.add_argument("--answer_only", action="store_true", help="train only on the logkh digits (no loss on descriptor text)")
+p.add_argument("--kh_bin", type=float, default=0.0, help="if >0, write logkh as ONE bin token of this width (e.g. 0.25) instead of digit characters; prediction = probability-weighted bin centre")
 p.add_argument("--no_shuffle", action="store_true", help="turn off field-order augmentation")
 p.add_argument("--eval_every", type=int, default=250)
 p.add_argument("--seed", type=int, default=0)
@@ -40,7 +42,13 @@ chars = sorted(set("".join(pd.concat([tr.text, va.text, te.text]))) | {BOS, EOS,
 stoi = {c: i for i, c in enumerate(chars)}; itos = {i: c for c, i in stoi.items()}
 encode = lambda s: [stoi[c] for c in s]
 decode = lambda ids: "".join(itos[i] for i in ids)
-V = len(chars)
+NCH = len(chars)
+LO, HI = -8.5, 3.0
+NB = int(round((HI - LO) / args.kh_bin)) if args.kh_bin > 0 else 0
+centers = torch.tensor([LO + (k + 0.5) * args.kh_bin for k in range(NB)]) if NB else None
+def kh_token(v): return NCH + int(min(NB - 1, max(0, (v - LO) // args.kh_bin)))
+V = NCH + NB
+def decode_tok(i): return itos[i] if i < NCH else f"<kh{i-NCH}>"
 
 def split_record(t):
     body = t.replace("<mof> ", "").replace(" </mof>", "")
@@ -60,11 +68,16 @@ def batch(df, n):
     X = torch.full((n, block), stoi[PAD]); Y = torch.full((n, block), -100); W = torch.zeros((n, block))
     for i, t in enumerate(rows):
         pr, an = build(t, not args.no_shuffle)
-        ids = encode(BOS + pr + an + EOS)
+        if NB:
+            val = float(an.split(" ")[0])
+            ids = encode(BOS + pr) + [kh_token(val)] + encode(" </mof>" + EOS)
+        else:
+            ids = encode(BOS + pr + an + EOS)
         X[i, :len(ids) - 1] = torch.tensor(ids[:-1]); Y[i, :len(ids) - 1] = torch.tensor(ids[1:])
-        W[i, :len(ids) - 1] = 1.0
+        W[i, :len(ids) - 1] = 0.0 if args.answer_only else 1.0
         a0 = len(BOS + pr) - 1                     # positions predicting the answer digits
-        W[i, a0:a0 + len(an.split(" ")[0])] = args.answer_weight
+        n_ans = 1 if NB else len(an.split(" ")[0]) + 1   # +1: also learn where the number stops
+        W[i, a0:a0 + n_ans] = args.answer_weight
     L = int((Y != -100).sum(1).max())
     return X[:, :L].to(dev), Y[:, :L].to(dev), W[:, :L].to(dev)
 
@@ -110,6 +123,9 @@ def predict(df, n_samples=1):
     model.eval(); preds = []
     for t in df.text:
         pr, _ = build(t, False)
+        if NB:
+            logits = model(torch.tensor([encode(BOS + pr)], device=dev))[0, -1, NCH:]
+            preds.append(float((F.softmax(logits, -1).cpu() * centers).sum())); continue
         vals = []
         for k in range(n_samples):
             ids = torch.tensor([encode(BOS + pr)], device=dev)
@@ -117,7 +133,7 @@ def predict(df, n_samples=1):
             for _ in range(8):
                 logits = model(ids)[0, -1]
                 nxt = int(logits.argmax()) if n_samples == 1 else int(torch.multinomial(F.softmax(logits, -1), 1))
-                c = itos[nxt]
+                c = itos.get(nxt, " ")
                 if c in " " + EOS: break
                 out += c; ids = torch.cat([ids, torch.tensor([[nxt]], device=dev)], 1)
             m = NUM.match(out)

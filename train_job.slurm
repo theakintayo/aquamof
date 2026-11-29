@@ -15,5 +15,5 @@ source .venv/bin/activate 2>/dev/null || true
 
 for SEED in 0 1 2; do
   python train_gpt.py --data data/ --out runs/gpu_seed$SEED --seed $SEED \
-      --n_layer 6 --n_embd 256 --n_head 8 --batch 64 --steps 8000 --eval_every 500
+      --kh_bin 0.25 --n_layer 6 --n_embd 256 --n_head 8 --batch 64 --steps 8000 --eval_every 500
 done
