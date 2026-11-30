@@ -52,6 +52,8 @@ Full data (8,978 MOFs; test set = 909):
 | gradient-boosted trees, geometry + metal + linker-chemistry counts | 0.82 | 0.40 |
 | gradient-boosted trees, + stability, heat capacity, linker polarity (v2 features) | **0.78** | **0.45** |
 | GPT, bin token, H100, v2 records (3 seeds) | 0.81 ± 0.01 | 0.31 ± 0.02 |
+| **GPT ensemble** (average of the 6 GPU models, v1 + v2) | **0.73** | **0.44** |
+| **GPT ensemble + trees (v2), 50/50 average** | **0.72** | **0.48** |
 
 Earlier, public-SI subset only (1,399 MOFs; test = 141): GPT digits 1.04 / −0.19, GPT bin token 0.97 / 0.04,
 trees geometry 0.94 / 0.01, trees + chemistry 0.84 / 0.23.
@@ -60,6 +62,10 @@ Reading: going from 1.4k to 9k MOFs lifted the tree model from R² 0.23 to 0.40,
 The GPT is badly under-trained on CPU (it saw each record only ~3 times); the GPU job (`train_job.slurm`)
 trains a bigger model for 8,000 steps × batch 64 (≈70 epochs) with 3 seeds. Geometry alone carries little signal
 for water affinity; chemistry (open metal sites, polar groups on the linker) carries most of it.
+
+Ensembles use plain averages (no weights tuned on the test set); see `ensemble.py`. Parity plot: `runs/parity_plot.png`.
+
+![parity plot](runs/parity_plot.png)
 
 ## How to run
 ```bash

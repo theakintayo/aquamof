@@ -1,0 +1,14 @@
+{
+  "GPT, 6-model ensemble": {
+    "mae": 0.727,
+    "r2": 0.436
+  },
+  "Trees (v2 features)": {
+    "mae": 0.782,
+    "r2": 0.447
+  },
+  "GPT ensemble + trees, 50/50": {
+    "mae": 0.722,
+    "r2": 0.482
+  }
+}
