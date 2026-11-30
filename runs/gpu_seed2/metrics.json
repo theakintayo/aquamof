@@ -1,0 +1,10 @@
+{
+  "params": 4983808,
+  "best_val_mae": 0.7624941654555175,
+  "test_mae_greedy": 0.79732080357393,
+  "test_r2_greedy": 0.3144359274869736,
+  "test_parsed": 1.0,
+  "test_mae_median10": 0.79732080357393,
+  "test_r2_median10": 0.3144359274869736,
+  "minutes": 4.839955373605092
+}
